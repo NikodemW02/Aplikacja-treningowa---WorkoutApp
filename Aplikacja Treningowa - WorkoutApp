@@ -1,0 +1,1386 @@
+import React, { useState, useEffect } from 'react';
+import { View, Text, ScrollView, TouchableOpacity, TextInput, StyleSheet, Alert, Modal, ActivityIndicator } from 'react-native';
+import { Dumbbell, Play, ArrowLeft, Check, TrendingUp, Clock, Trash2, Edit2, Copy, Timer, MoreVertical, ChevronDown, ChevronUp, Plus, ArrowUpCircle, ArrowDownCircle } from 'lucide-react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+// as key
+const STORAGE_KEYS = {
+  PLANS: '@workout_plans',
+  HISTORY: '@workout_history',
+  EXERCISE_HISTORY: '@exercise_history'
+};
+
+export default function WorkoutApp() {
+  const [screen, setScreen] = useState('plans');
+  const [plans, setPlans] = useState([]);
+  const [activePlan, setActivePlan] = useState(null);
+  const [activeExerciseIndex, setActiveExerciseIndex] = useState(0);
+  const [currentSet, setCurrentSet] = useState(1);
+  const [completedSets, setCompletedSets] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [exerciseHistory, setExerciseHistory] = useState({});
+  const [currentWeight, setCurrentWeight] = useState(0);
+  const [currentReps, setCurrentReps] = useState(0);
+  const [newPlan, setNewPlan] = useState({ name: '', exercises: [] });
+  const [newExercise, setNewExercise] = useState({ name: '', sets: 3, reps: 10, weight: 0, restTime: 90 });
+  const [editingPlan, setEditingPlan] = useState(null);
+  const [showPlanMenu, setShowPlanMenu] = useState(null);
+  const [restTimer, setRestTimer] = useState(0);
+  const [isResting, setIsResting] = useState(false);
+  const [showNotes, setShowNotes] = useState(false);
+  const [exerciseNotes, setExerciseNotes] = useState('');
+  const [expandedHistory, setExpandedHistory] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // data loading
+  useEffect(() => {
+    loadAllData();
+  }, []);
+
+  // plany
+  useEffect(() => {
+    if (!isLoading) {
+      savePlans();
+    }
+  }, [plans]);
+
+  // historia
+  useEffect(() => {
+    if (!isLoading) {
+      saveHistory();
+    }
+  }, [history]);
+
+  // historia czwiczen
+  useEffect(() => {
+    if (!isLoading) {
+      saveExerciseHistory();
+    }
+  }, [exerciseHistory]);
+
+  // async storage
+  const loadAllData = async () => {
+    try {
+      const [plansData, historyData, exerciseHistoryData] = await Promise.all([
+        AsyncStorage.getItem(STORAGE_KEYS.PLANS),
+        AsyncStorage.getItem(STORAGE_KEYS.HISTORY),
+        AsyncStorage.getItem(STORAGE_KEYS.EXERCISE_HISTORY)
+      ]);
+
+      if (plansData) {
+        setPlans(JSON.parse(plansData));
+      } else {
+        const defaultPlan = {
+          id: 1,
+          name: 'Trening Push',
+          exercises: [
+            { id: 1, name: 'Wyciskanie sztangi', sets: 4, reps: 8, weight: 80, restTime: 120 },
+            { id: 2, name: 'Wyciskanie hantli', sets: 3, reps: 10, weight: 30, restTime: 90 },
+            { id: 3, name: 'Pompki', sets: 3, reps: 15, weight: 0, restTime: 60 }
+          ]
+        };
+        setPlans([defaultPlan]);
+      }
+
+      if (historyData) {
+        setHistory(JSON.parse(historyData));
+      }
+
+      if (exerciseHistoryData) {
+        setExerciseHistory(JSON.parse(exerciseHistoryData));
+      }
+    } catch (error) {
+      console.error('Błąd ładowania danych:', error);
+      Alert.alert('Błąd', 'Nie udało się załadować danych');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const savePlans = async () => {
+    try {
+      await AsyncStorage.setItem(STORAGE_KEYS.PLANS, JSON.stringify(plans));
+    } catch (error) {
+      console.error('Błąd zapisywania planów:', error);
+    }
+  };
+
+  const saveHistory = async () => {
+    try {
+      await AsyncStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(history));
+    } catch (error) {
+      console.error('Błąd zapisywania historii:', error);
+    }
+  };
+
+  const saveExerciseHistory = async () => {
+    try {
+      await AsyncStorage.setItem(STORAGE_KEYS.EXERCISE_HISTORY, JSON.stringify(exerciseHistory));
+    } catch (error) {
+      console.error('Błąd zapisywania historii ćwiczeń:', error);
+    }
+  };
+
+  // Timer
+  useEffect(() => {
+    let interval;
+    if (isResting && restTimer > 0) {
+      interval = setInterval(() => {
+        setRestTimer(prev => {
+          if (prev <= 1) {
+            setIsResting(false);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    }
+    return () => clearInterval(interval);
+  }, [isResting, restTimer]);
+
+  const startWorkout = (plan) => {
+    setActivePlan(plan);
+    setActiveExerciseIndex(0);
+    setCurrentSet(1);
+    setCompletedSets([]);
+    setCurrentWeight(plan.exercises[0].weight);
+    setCurrentReps(plan.exercises[0].reps);
+    setExerciseNotes('');
+    setScreen('workout');
+  };
+
+  const completeSet = () => {
+    const exercise = activePlan.exercises[activeExerciseIndex];
+    const newCompletedSet = { 
+      exercise: exercise.name, 
+      set: currentSet,
+      weight: currentWeight,
+      reps: currentReps,
+      notes: exerciseNotes
+    };
+    
+    setCompletedSets([...completedSets, newCompletedSet]);
+    
+const exerciseKey = exercise.name.toLowerCase();
+const currentVolume = currentWeight * currentReps;
+
+
+const previousBest = exerciseHistory[exerciseKey];
+const previousVolume = previousBest ? (previousBest.weight * previousBest.reps) : 0;
+
+
+if (currentVolume > previousVolume) {
+  setExerciseHistory({
+    ...exerciseHistory,
+    [exerciseKey]: {
+      weight: currentWeight,
+      reps: currentReps,
+      date: new Date().toLocaleString('pl-PL')
+    }
+  });
+}
+    
+    if (currentSet < exercise.sets) {
+      setCurrentSet(currentSet + 1);
+      if (exercise.restTime > 0) {
+        setRestTimer(exercise.restTime);
+        setIsResting(true);
+      }
+    } else {
+      if (activeExerciseIndex < activePlan.exercises.length - 1) {
+        const nextExercise = activePlan.exercises[activeExerciseIndex + 1];
+        setActiveExerciseIndex(activeExerciseIndex + 1);
+        setCurrentSet(1);
+        setCurrentWeight(nextExercise.weight);
+        setCurrentReps(nextExercise.reps);
+        setExerciseNotes('');
+        if (exercise.restTime > 0) {
+          setRestTimer(exercise.restTime);
+          setIsResting(true);
+        }
+      } else {
+        setHistory([...history, {
+          id: Date.now(),
+          date: new Date().toLocaleString('pl-PL'),
+          plan: activePlan.name,
+          exercises: completedSets.length + 1,
+          details: [...completedSets, newCompletedSet]
+        }]);
+        setScreen('plans');
+      }
+    }
+  };
+
+  const skipRest = () => {
+    setIsResting(false);
+    setRestTimer(0);
+  };
+
+  const deletePlan = (planId) => {
+    setPlans(plans.filter(p => p.id !== planId));
+    setShowPlanMenu(null);
+  };
+
+  const duplicatePlan = (plan) => {
+    const newPlanCopy = {
+      ...plan,
+      id: Date.now(),
+      name: plan.name + ' (kopia)',
+      exercises: plan.exercises.map(ex => ({ ...ex, id: Date.now() + Math.random() }))
+    };
+    setPlans([...plans, newPlanCopy]);
+    setShowPlanMenu(null);
+  };
+
+  const startEditPlan = (plan) => {
+    setEditingPlan(plan);
+    setNewPlan({ name: plan.name, exercises: [...plan.exercises] });
+    setShowPlanMenu(null);
+    setScreen('createPlan');
+  };
+
+  const addExerciseToPlan = () => {
+    if (newExercise.name) {
+      setNewPlan({
+        ...newPlan,
+        exercises: [...newPlan.exercises, { ...newExercise, id: Date.now() }]
+      });
+      setNewExercise({ name: '', sets: 3, reps: 10, weight: 0, restTime: 90 });
+    }
+  };
+
+  const removeExercise = (exerciseId) => {
+    setNewPlan({
+      ...newPlan,
+      exercises: newPlan.exercises.filter(ex => ex.id !== exerciseId)
+    });
+  };
+
+  // edycja cwiczen - kolejnosc cwiczenia do góry
+  const moveExerciseUp = (index) => {
+    if (index === 0) return;
+    const newExercises = [...newPlan.exercises];
+    [newExercises[index - 1], newExercises[index]] = [newExercises[index], newExercises[index - 1]];
+    setNewPlan({ ...newPlan, exercises: newExercises });
+  };
+
+  // edycja cwiczen - kolejnosc cwiczenia w dół
+  const moveExerciseDown = (index) => {
+    if (index === newPlan.exercises.length - 1) return;
+    const newExercises = [...newPlan.exercises];
+    [newExercises[index], newExercises[index + 1]] = [newExercises[index + 1], newExercises[index]];
+    setNewPlan({ ...newPlan, exercises: newExercises });
+  };
+
+  // kolejnosc cwiczen w treningu
+  const changeExerciseOrder = () => {
+    const buttons = activePlan.exercises.map((exercise, index) => ({
+      text: `${index + 1}. ${exercise.name}`,
+      onPress: () => {
+        setActiveExerciseIndex(index);
+        setCurrentSet(1);
+        setCurrentWeight(exercise.weight);
+        setCurrentReps(exercise.reps);
+        setExerciseNotes('');
+      }
+    }));
+    
+    buttons.push({ text: 'Anuluj', style: 'cancel' });
+    
+    Alert.alert(
+      'Zmień kolejność ćwiczeń',
+      'Wybierz ćwiczenie do wykonania',
+      buttons,
+      { cancelable: true }
+    );
+  };
+
+  // personal best usuniecie
+  const deletePersonalBest = (exerciseName) => {
+    Alert.alert(
+      'Usuń Personal Best',
+      `Czy na pewno chcesz usunąć rekord dla "${exerciseName}"?`,
+      [
+        { text: 'Anuluj', style: 'cancel' },
+        {
+          text: 'Usuń',
+          style: 'destructive',
+          onPress: () => {
+            const newExerciseHistory = { ...exerciseHistory };
+            delete newExerciseHistory[exerciseName.toLowerCase()];
+            setExerciseHistory(newExerciseHistory);
+          }
+        }
+      ]
+    );
+  };
+
+  const savePlan = () => {
+    if (newPlan.name && newPlan.exercises.length > 0) {
+      if (editingPlan) {
+        setPlans(plans.map(p => p.id === editingPlan.id ? { ...newPlan, id: editingPlan.id } : p));
+        setEditingPlan(null);
+      } else {
+        setPlans([...plans, { ...newPlan, id: Date.now() }]);
+      }
+      setNewPlan({ name: '', exercises: [] });
+      setScreen('plans');
+    }
+  };
+
+  const cancelEdit = () => {
+    setNewPlan({ name: '', exercises: [] });
+    setEditingPlan(null);
+    setScreen('plans');
+  };
+
+  const deleteHistoryItem = (historyId) => {
+    setHistory(history.filter(h => h.id !== historyId));
+  };
+
+  const formatTime = (seconds) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return mins + ':' + secs.toString().padStart(2, '0');
+  };
+
+  if (isLoading) {
+    return (
+      <View style={[styles.container, styles.centerContent]}>
+        <ActivityIndicator size="large" color="#3B82F6" />
+        <Text style={styles.loadingText}>Ładowanie danych...</Text>
+      </View>
+    );
+  }
+
+  if (screen === 'plans') {
+    return (
+      <View style={styles.container}>
+        <View style={styles.header}>
+          <View style={styles.headerContent}>
+            <Dumbbell color="#fff" size={32} />
+            <Text style={styles.headerTitle}>Moje Treningi</Text>
+          </View>
+        </View>
+
+        <ScrollView style={styles.scrollContent}>
+          {plans.length === 0 ? (
+            <View style={styles.emptyState}>
+              <Dumbbell color="#9CA3AF" size={64} />
+              <Text style={styles.emptyText}>Nie masz jeszcze żadnych planów</Text>
+            </View>
+          ) : (
+            plans.map(plan => (
+              <View key={plan.id} style={styles.planCard}>
+                <TouchableOpacity 
+                  style={styles.menuButton}
+                  onPress={() => setShowPlanMenu(showPlanMenu === plan.id ? null : plan.id)}
+                >
+                  <MoreVertical color="#6B7280" size={20} />
+                </TouchableOpacity>
+
+                <Modal visible={showPlanMenu === plan.id} transparent animationType="fade">
+                  <TouchableOpacity 
+                    style={styles.modalOverlay} 
+                    onPress={() => setShowPlanMenu(null)}
+                  >
+                    <View style={styles.menuModal}>
+                      <TouchableOpacity style={styles.menuItem} onPress={() => startEditPlan(plan)}>
+                        <Edit2 color="#374151" size={16} />
+                        <Text style={styles.menuText}>Edytuj</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity style={styles.menuItem} onPress={() => duplicatePlan(plan)}>
+                        <Copy color="#374151" size={16} />
+                        <Text style={styles.menuText}>Duplikuj</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity style={styles.menuItemDanger} onPress={() => deletePlan(plan.id)}>
+                        <Trash2 color="#DC2626" size={16} />
+                        <Text style={styles.menuTextDanger}>Usuń</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </TouchableOpacity>
+                </Modal>
+
+                <Text style={styles.planTitle}>{plan.name}</Text>
+                <Text style={styles.planSubtitle}>{plan.exercises.length} ćwiczeń</Text>
+                <TouchableOpacity style={styles.startButton} onPress={() => startWorkout(plan)}>
+                  <Play color="#fff" size={20} />
+                  <Text style={styles.startButtonText}>Rozpocznij trening</Text>
+                </TouchableOpacity>
+              </View>
+            ))
+          )}
+        </ScrollView>
+
+        <View style={styles.bottomBar}>
+          <TouchableOpacity 
+            style={[styles.bottomButton, styles.bottomButtonGreen]}
+            onPress={() => {
+              setEditingPlan(null);
+              setNewPlan({ name: '', exercises: [] });
+              setScreen('createPlan');
+            }}
+          >
+            <Plus color="#fff" size={24} />
+            <Text style={styles.bottomButtonText}>Nowy plan</Text>
+          </TouchableOpacity>
+          <TouchableOpacity 
+            style={[styles.bottomButton, styles.bottomButtonPurple]}
+            onPress={() => setScreen('history')}
+          >
+            <TrendingUp color="#fff" size={24} />
+            <Text style={styles.bottomButtonText}>Historia</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
+  if (screen === 'createPlan') {
+    return (
+      <View style={styles.container}>
+        <View style={[styles.header, styles.headerGreen]}>
+          <View style={styles.headerContent}>
+            <TouchableOpacity onPress={cancelEdit} style={styles.backButton}>
+              <ArrowLeft color="#fff" size={28} />
+            </TouchableOpacity>
+            <Text style={styles.headerTitle}>{editingPlan ? 'Edytuj Plan' : 'Nowy Plan'}</Text>
+          </View>
+        </View>
+
+        <ScrollView style={styles.scrollContent}>
+          <View style={styles.card}>
+            <TextInput
+              style={styles.input}
+              placeholder="Nazwa planu"
+              value={newPlan.name}
+              onChangeText={(text) => setNewPlan({ ...newPlan, name: text })}
+            />
+            
+            <Text style={styles.sectionTitle}>Dodaj ćwiczenie:</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Nazwa ćwiczenia"
+              value={newExercise.name}
+              onChangeText={(text) => setNewExercise({ ...newExercise, name: text })}
+            />
+            
+            <View style={styles.row}>
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>Serie</Text>
+                <TextInput
+                  style={styles.inputSmall}
+                  keyboardType="numeric"
+                  value={String(newExercise.sets)}
+                  onChangeText={(text) => setNewExercise({ ...newExercise, sets: parseInt(text) || 0 })}
+                />
+              </View>
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>Powtórzenia</Text>
+                <TextInput
+                  style={styles.inputSmall}
+                  keyboardType="numeric"
+                  value={String(newExercise.reps)}
+                  onChangeText={(text) => setNewExercise({ ...newExercise, reps: parseInt(text) || 0 })}
+                />
+              </View>
+            </View>
+
+            <View style={styles.row}>
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>Ciężar (kg)</Text>
+                <TextInput
+                  style={styles.inputSmall}
+                  keyboardType="numeric"
+                  value={String(newExercise.weight)}
+                  onChangeText={(text) => setNewExercise({ ...newExercise, weight: parseFloat(text) || 0 })}
+                />
+              </View>
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>Przerwa (s)</Text>
+                <TextInput
+                  style={styles.inputSmall}
+                  keyboardType="numeric"
+                  value={String(newExercise.restTime)}
+                  onChangeText={(text) => setNewExercise({ ...newExercise, restTime: parseInt(text) || 0 })}
+                />
+              </View>
+            </View>
+            
+            <TouchableOpacity style={styles.addButton} onPress={addExerciseToPlan}>
+              <Plus color="#fff" size={20} />
+              <Text style={styles.addButtonText}>Dodaj ćwiczenie</Text>
+            </TouchableOpacity>
+          </View>
+
+          {newPlan.exercises.length > 0 && (
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>Ćwiczenia ({newPlan.exercises.length}):</Text>
+              {newPlan.exercises.map((ex, idx) => (
+                <View key={ex.id} style={styles.exerciseItem}>
+                  <View style={styles.exerciseInfo}>
+                    <Text style={styles.exerciseTitle}>{idx + 1}. {ex.name}</Text>
+                    <Text style={styles.exerciseDetails}>
+                      {ex.sets} × {ex.reps} {ex.weight > 0 && `• ${ex.weight}kg`} {ex.restTime > 0 && `• ${ex.restTime}s`}
+                    </Text>
+                  </View>
+                  <View style={styles.exerciseActions}>
+                    <TouchableOpacity 
+                      onPress={() => moveExerciseUp(idx)}
+                      disabled={idx === 0}
+                      style={[styles.moveButton, idx === 0 && styles.moveButtonDisabled]}
+                    >
+                      <ArrowUpCircle color={idx === 0 ? "#D1D5DB" : "#3B82F6"} size={24} />
+                    </TouchableOpacity>
+                    <TouchableOpacity 
+                      onPress={() => moveExerciseDown(idx)}
+                      disabled={idx === newPlan.exercises.length - 1}
+                      style={[styles.moveButton, idx === newPlan.exercises.length - 1 && styles.moveButtonDisabled]}
+                    >
+                      <ArrowDownCircle color={idx === newPlan.exercises.length - 1 ? "#D1D5DB" : "#3B82F6"} size={24} />
+                    </TouchableOpacity>
+                    <TouchableOpacity onPress={() => removeExercise(ex.id)}>
+                      <Trash2 color="#EF4444" size={20} />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
+        </ScrollView>
+
+        <View style={styles.bottomBar}>
+          <TouchableOpacity style={[styles.bottomButton, styles.bottomButtonGray]} onPress={cancelEdit}>
+            <Text style={styles.bottomButtonTextDark}>Anuluj</Text>
+          </TouchableOpacity>
+          <TouchableOpacity 
+            style={[styles.bottomButton, styles.bottomButtonBlue, (!newPlan.name || newPlan.exercises.length === 0) && styles.buttonDisabled]} 
+            onPress={savePlan}
+            disabled={!newPlan.name || newPlan.exercises.length === 0}
+          >
+            <Text style={styles.bottomButtonText}>{editingPlan ? 'Zapisz' : 'Utwórz'}</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
+
+  if (screen === 'workout' && activePlan) {
+    const exercise = activePlan.exercises[activeExerciseIndex];
+    const progress = ((activeExerciseIndex * exercise.sets + currentSet) / (activePlan.exercises.reduce((sum, ex) => sum + ex.sets, 0))) * 100;
+    const exerciseKey = exercise.name.toLowerCase();
+    const lastResult = exerciseHistory[exerciseKey];
+
+    return (
+      <View style={styles.container}>
+        <View style={[styles.header, styles.headerOrange]}>
+          <View style={styles.headerContent}>
+            <TouchableOpacity 
+              onPress={() => {
+                Alert.alert('Przerwać trening?', 'Postęp nie zostanie zapisany', [
+                  { text: 'Nie' },
+                  { text: 'Tak', onPress: () => setScreen('plans') }
+                ]);
+              }}
+            >
+              <ArrowLeft color="#fff" size={28} />
+            </TouchableOpacity>
+            <Text style={styles.headerTitle}>{activePlan.name}</Text>
+            <TouchableOpacity onPress={changeExerciseOrder}>
+              <Edit2 color="#fff" size={24} />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <ScrollView style={styles.scrollContent}>
+          <View style={styles.progressBar}>
+            <View style={[styles.progressFill, { width: progress + '%' }]} />
+          </View>
+
+          {isResting && (
+            <View style={styles.restCard}>
+              <Timer color="#fff" size={48} />
+              <Text style={styles.restTime}>{formatTime(restTimer)}</Text>
+              <TouchableOpacity style={styles.skipButton} onPress={skipRest}>
+                <Text style={styles.skipButtonText}>Pomiń</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {lastResult && (
+            <View style={styles.lastResultCard}>
+              <Text style={styles.lastResultLabel}>🏆 Ostatni wynik:</Text>
+              <Text style={styles.lastResultValue}>{lastResult.weight}kg × {lastResult.reps}</Text>
+              <Text style={styles.lastResultDate}>{lastResult.date}</Text>
+            </View>
+          )}
+
+          <View style={styles.workoutCard}>
+            <Text style={styles.exerciseCounter}>Ćwiczenie {activeExerciseIndex + 1}/{activePlan.exercises.length}</Text>
+            <Text style={styles.exerciseName}>{exercise.name}</Text>
+            
+            <View style={styles.setCounter}>
+              <Text style={styles.setCounterText}>{currentSet}/{exercise.sets}</Text>
+              <Text style={styles.setCounterLabel}>seria</Text>
+            </View>
+
+            <View style={styles.row}>
+              <View style={styles.workoutInput}>
+                <Text style={styles.workoutInputLabel}>Ciężar (kg)</Text>
+                <TextInput
+                  style={styles.workoutInputField}
+                  keyboardType="numeric"
+                  value={String(currentWeight)}
+                  onChangeText={(text) => setCurrentWeight(parseFloat(text) || 0)}
+                />
+              </View>
+              <View style={styles.workoutInput}>
+                <Text style={styles.workoutInputLabel}>Powtórzenia</Text>
+                <TextInput
+                  style={styles.workoutInputField}
+                  keyboardType="numeric"
+                  value={String(currentReps)}
+                  onChangeText={(text) => setCurrentReps(parseInt(text) || 0)}
+                />
+              </View>
+            </View>
+
+            <TouchableOpacity onPress={() => setShowNotes(!showNotes)}>
+              <Text style={styles.notesToggle}>{showNotes ? 'Ukryj notatki' : 'Dodaj notatkę'}</Text>
+            </TouchableOpacity>
+
+            {showNotes && (
+              <TextInput
+                style={styles.notesInput}
+                placeholder="Notatki..."
+                multiline
+                numberOfLines={3}
+                value={exerciseNotes}
+                onChangeText={setExerciseNotes}
+              />
+            )}
+
+            <TouchableOpacity style={styles.completeButton} onPress={completeSet}>
+              <Check color="#fff" size={28} />
+              <Text style={styles.completeButtonText}>Ukończono serię</Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.completedSetsCard}>
+            <Text style={styles.completedSetsTitle}>Ukończone:</Text>
+            {completedSets.map((set, idx) => (
+              <View key={idx} style={styles.completedSetItem}>
+                <View style={styles.completedSetRow}>
+                  <Text style={styles.completedSetText}>✓ {set.exercise} - S{set.set}</Text>
+                  <Text style={styles.completedSetValue}>{set.weight}kg × {set.reps}</Text>
+                </View>
+                {set.notes && <Text style={styles.completedSetNotes}>{set.notes}</Text>}
+              </View>
+            ))}
+          </View>
+        </ScrollView>
+      </View>
+    );
+  }
+
+  if (screen === 'history') {
+    const personalBests = {};
+    Object.keys(exerciseHistory).forEach(key => {
+      const result = exerciseHistory[key];
+      const volume = result.weight * result.reps;
+      if (!personalBests[key] || volume > (personalBests[key].weight * personalBests[key].reps)) {
+        personalBests[key] = result;
+      }
+    });
+
+    const pbList = Object.entries(personalBests).map(([name, result]) => ({
+      name: name.charAt(0).toUpperCase() + name.slice(1),
+      weight: result.weight,
+      reps: result.reps,
+      date: result.date,
+      volume: result.weight * result.reps
+    })).sort((a, b) => a.name.localeCompare(b.name));
+
+    return (
+      <View style={styles.container}>
+        <View style={[styles.header, styles.headerPurple]}>
+          <View style={styles.headerContent}>
+            <TouchableOpacity onPress={() => setScreen('plans')}>
+              <ArrowLeft color="#fff" size={28} />
+            </TouchableOpacity>
+            <Text style={styles.headerTitle}>Historia</Text>
+            <View style={{ width: 28 }} />
+          </View>
+        </View>
+
+        <ScrollView style={styles.scrollContent}>
+          {pbList.length > 0 && (
+            <View>
+              <View style={styles.sectionHeader}>
+                <TrendingUp color="#fff" size={24} />
+                <Text style={styles.sectionHeaderText}>Personal Best</Text>
+              </View>
+              {pbList.map((result, idx) => (
+                <View key={idx} style={styles.pbCard}>
+                  <View style={styles.pbHeader}>
+                    <Text style={styles.pbName}>{result.name}</Text>
+                    <View style={styles.pbActions}>
+                      <Text style={styles.pbTrophy}>🏆</Text>
+                      <TouchableOpacity 
+                        onPress={() => deletePersonalBest(result.name)}
+                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                      >
+                        <Trash2 color="#DC2626" size={20} />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                  <View style={styles.pbContent}>
+                    <View>
+                      <Text style={styles.pbValue}>{result.weight}kg × {result.reps}</Text>
+                      <Text style={styles.pbDate}>{result.date}</Text>
+                    </View>
+                    <View style={styles.pbVolume}>
+                      <Text style={styles.pbVolumeNumber}>{result.volume}</Text>
+                      <Text style={styles.pbVolumeLabel}>objętość</Text>
+                    </View>
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
+
+          <View style={styles.sectionHeader}>
+            <Clock color="#fff" size={24} />
+            <Text style={styles.sectionHeaderText}>Treningi</Text>
+          </View>
+
+          {history.length === 0 ? (
+            <View style={styles.emptyState}>
+              <Clock color="#9CA3AF" size={64} />
+              <Text style={styles.emptyText}>Brak treningów</Text>
+            </View>
+          ) : (
+            history.slice().reverse().map((record) => (
+              <View key={record.id} style={styles.historyCard}>
+                <View style={styles.historyHeader}>
+                  <View style={styles.historyInfo}>
+                    <Text style={styles.historyTitle}>{record.plan}</Text>
+                    <Text style={styles.historySubtitle}>{record.exercises} serii</Text>
+                    <Text style={styles.historyDate}>{record.date}</Text>
+                  </View>
+                  <View style={styles.historyActions}>
+                    <TouchableOpacity 
+                      onPress={() => setExpandedHistory(expandedHistory === record.id ? null : record.id)}
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    >
+                      {expandedHistory === record.id ? <ChevronUp color="#6B7280" size={20} /> : <ChevronDown color="#6B7280" size={20} />}
+                    </TouchableOpacity>
+                    <TouchableOpacity 
+                      onPress={() => {
+                        Alert.alert('Usunąć?', 'Czy na pewno chcesz usunąć ten trening?', [
+                          { text: 'Nie', style: 'cancel' },
+                          { text: 'Tak', onPress: () => deleteHistoryItem(record.id), style: 'destructive' }
+                        ]);
+                      }}
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    >
+                      <Trash2 color="#EF4444" size={20} />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+                
+                {expandedHistory === record.id && record.details && (
+                  <View style={styles.historyDetails}>
+                    {record.details.map((detail, idx) => (
+                      <View key={idx} style={styles.historyDetailItem}>
+                        <View style={styles.historyDetailRow}>
+                          <Text style={styles.historyDetailText}>{detail.exercise} S{detail.set}</Text>
+                          <Text style={styles.historyDetailValue}>{detail.weight}kg × {detail.reps}</Text>
+                        </View>
+                        {detail.notes && <Text style={styles.historyDetailNotes}>{detail.notes}</Text>}
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </View>
+            ))
+          )}
+        </ScrollView>
+      </View>
+    );
+  }
+
+  return null;
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#3B82F6',
+  },
+  centerContent: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  loadingText: {
+    marginTop: 16,
+    color: '#fff',
+    fontSize: 16,
+  },
+  header: {
+    backgroundColor: '#3B82F6',
+    paddingTop: 50,
+    paddingBottom: 20,
+    paddingHorizontal: 16,
+  },
+  headerGreen: {
+    backgroundColor: '#22C55E',
+  },
+  headerOrange: {
+    backgroundColor: '#F97316',
+  },
+  headerPurple: {
+    backgroundColor: '#A855F7',
+  },
+  headerContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  headerTitle: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    color: '#fff',
+    flex: 1,
+    marginLeft: 8,
+  },
+  backButton: {
+    marginRight: 16,
+  },
+  scrollContent: {
+    flex: 1,
+    backgroundColor: '#3B82F6',
+    paddingHorizontal: 16,
+    paddingTop: 16,
+  },
+  emptyState: {
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    padding: 32,
+    alignItems: 'center',
+    marginBottom: 80,
+  },
+  emptyText: {
+    color: '#6B7280',
+    marginTop: 16,
+  },
+  planCard: {
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 12,
+    position: 'relative',
+  },
+  menuButton: {
+    position: 'absolute',
+    top: 16,
+    right: 16,
+    zIndex: 10,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  menuModal: {
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  menuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+    gap: 8,
+  },
+  menuItemDanger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+    gap: 8,
+    backgroundColor: '#FEF2F2',
+  },
+  menuText: {
+    fontSize: 16,
+    color: '#374151',
+  },
+  menuTextDanger: {
+    fontSize: 16,
+    color: '#DC2626',
+  },
+  planTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#1F2937',
+    marginBottom: 8,
+    paddingRight: 32,
+  },
+  planSubtitle: {
+    fontSize: 14,
+    color: '#6B7280',
+    marginBottom: 16,
+  },
+  startButton: {
+    backgroundColor: '#3B82F6',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 12,
+    borderRadius: 12,
+    gap: 8,
+  },
+  startButtonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  bottomBar: {
+    flexDirection: 'row',
+    backgroundColor: '#fff',
+    borderTopWidth: 1,
+    borderTopColor: '#E5E7EB',
+    padding: 16,
+    gap: 8,
+  },
+  bottomButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 16,
+    borderRadius: 12,
+    gap: 8,
+  },
+  bottomButtonGreen: {
+    backgroundColor: '#22C55E',
+  },
+  bottomButtonPurple: {
+    backgroundColor: '#A855F7',
+  },
+  bottomButtonBlue: {
+    backgroundColor: '#3B82F6',
+  },
+  bottomButtonGray: {
+    backgroundColor: '#D1D5DB',
+  },
+  bottomButtonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  bottomButtonTextDark: {
+    color: '#374151',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  buttonDisabled: {
+    backgroundColor: '#9CA3AF',
+  },
+  card: {
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 16,
+  },
+  input: {
+    borderWidth: 2,
+    borderColor: '#D1D5DB',
+    borderRadius: 12,
+    padding: 12,
+    fontSize: 16,
+    marginBottom: 16,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginBottom: 12,
+  },
+  row: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 12,
+  },
+  inputGroup: {
+    flex: 1,
+  },
+  label: {
+    fontSize: 12,
+    color: '#6B7280',
+    marginBottom: 4,
+  },
+  inputSmall: {
+    borderWidth: 2,
+    borderColor: '#D1D5DB',
+    borderRadius: 12,
+    padding: 12,
+    fontSize: 16,
+  },
+  addButton: {
+    backgroundColor: '#22C55E',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 12,
+    borderRadius: 12,
+    gap: 8,
+  },
+  addButtonText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  exerciseItem: {
+    backgroundColor: '#F3F4F6',
+    padding: 12,
+    borderRadius: 12,
+    marginBottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  exerciseInfo: {
+    flex: 1,
+  },
+  exerciseTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    marginBottom: 4,
+  },
+  exerciseDetails: {
+    fontSize: 14,
+    color: '#6B7280',
+  },
+  exerciseActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  moveButton: {
+    padding: 4,
+  },
+  moveButtonDisabled: {
+    opacity: 0.3,
+  },
+  progressBar: {
+    height: 12,
+    backgroundColor: '#fff',
+    borderRadius: 6,
+    overflow: 'hidden',
+    marginBottom: 16,
+  },
+  progressFill: {
+    height: '100%',
+    backgroundColor: '#22C55E',
+  },
+  restCard: {
+    backgroundColor: '#3B82F6',
+    borderRadius: 16,
+    padding: 24,
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  restTime: {
+    fontSize: 48,
+    fontWeight: 'bold',
+    color: '#fff',
+    marginVertical: 16,
+  },
+  skipButton: {
+    backgroundColor: '#fff',
+    paddingHorizontal: 24,
+    paddingVertical: 8,
+    borderRadius: 12,
+  },
+  skipButtonText: {
+    color: '#3B82F6',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  lastResultCard: {
+    backgroundColor: '#FEF3C7',
+    borderWidth: 2,
+    borderColor: '#FBBF24',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 16,
+  },
+  lastResultLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#92400E',
+    marginBottom: 4,
+  },
+  lastResultValue: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#78350F',
+  },
+  lastResultDate: {
+    fontSize: 12,
+    color: '#92400E',
+    marginTop: 4,
+  },
+  workoutCard: {
+    backgroundColor: '#fff',
+    borderRadius: 24,
+    padding: 32,
+    marginBottom: 16,
+  },
+  exerciseCounter: {
+    fontSize: 14,
+    color: '#6B7280',
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  exerciseName: {
+    fontSize: 28,
+    fontWeight: 'bold',
+    color: '#1F2937',
+    textAlign: 'center',
+    marginBottom: 24,
+  },
+  setCounter: {
+    backgroundColor: '#FED7AA',
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 24,
+    alignSelf: 'center',
+    marginBottom: 24,
+  },
+  setCounterText: {
+    fontSize: 48,
+    fontWeight: 'bold',
+    color: '#EA580C',
+    textAlign: 'center',
+  },
+  setCounterLabel: {
+    fontSize: 14,
+    color: '#6B7280',
+    textAlign: 'center',
+  },
+  workoutInput: {
+    flex: 1,
+    backgroundColor: '#DBEAFE',
+    borderRadius: 16,
+    padding: 16,
+  },
+  workoutInputLabel: {
+    fontSize: 12,
+    color: '#6B7280',
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  workoutInputField: {
+    fontSize: 28,
+    fontWeight: 'bold',
+    color: '#2563EB',
+    textAlign: 'center',
+  },
+  notesToggle: {
+    color: '#6B7280',
+    fontSize: 14,
+    textAlign: 'center',
+    marginVertical: 16,
+  },
+  notesInput: {
+    borderWidth: 2,
+    borderColor: '#D1D5DB',
+    borderRadius: 12,
+    padding: 12,
+    fontSize: 14,
+    marginBottom: 16,
+    minHeight: 80,
+    textAlignVertical: 'top',
+  },
+  completeButton: {
+    backgroundColor: '#22C55E',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
+    borderRadius: 16,
+    gap: 12,
+  },
+  completeButtonText: {
+    color: '#fff',
+    fontSize: 20,
+    fontWeight: 'bold',
+  },
+  completedSetsCard: {
+    backgroundColor: 'rgba(255,255,255,0.9)',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 80,
+  },
+  completedSetsTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    marginBottom: 8,
+  },
+  completedSetItem: {
+    backgroundColor: '#D1FAE5',
+    padding: 12,
+    borderRadius: 12,
+    marginBottom: 8,
+  },
+  completedSetRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  completedSetText: {
+    fontSize: 14,
+    color: '#065F46',
+  },
+  completedSetValue: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#065F46',
+  },
+  completedSetNotes: {
+    fontSize: 12,
+    color: '#059669',
+    marginTop: 4,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 12,
+    marginTop: 8,
+  },
+  sectionHeaderText: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#fff',
+  },
+  pbCard: {
+    backgroundColor: '#FBBF24',
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 12,
+  },
+  pbHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  pbName: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#1F2937',
+    flex: 1,
+  },
+  pbActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  pbTrophy: {
+    fontSize: 24,
+  },
+  pbContent: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  pbValue: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#1F2937',
+  },
+  pbDate: {
+    fontSize: 14,
+    color: '#374151',
+    marginTop: 4,
+  },
+  pbVolume: {
+    backgroundColor: 'rgba(255,255,255,0.3)',
+    borderRadius: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+  },
+  pbVolumeNumber: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    color: '#1F2937',
+  },
+  pbVolumeLabel: {
+    fontSize: 12,
+    color: '#374151',
+  },
+  historyCard: {
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 12,
+  },
+  historyHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+  },
+  historyInfo: {
+    flex: 1,
+  },
+  historyTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#1F2937',
+  },
+  historySubtitle: {
+    fontSize: 14,
+    color: '#6B7280',
+    marginTop: 4,
+  },
+  historyDate: {
+    fontSize: 12,
+    color: '#9CA3AF',
+    marginTop: 4,
+  },
+  historyActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  historyDetails: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#E5E7EB',
+  },
+  historyDetailItem: {
+    backgroundColor: '#F9FAFB',
+    padding: 8,
+    borderRadius: 8,
+    marginBottom: 4,
+  },
+  historyDetailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  historyDetailText: {
+    fontSize: 14,
+  },
+  historyDetailValue: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  historyDetailNotes: {
+    fontSize: 12,
+    color: '#6B7280',
+    marginTop: 4,
+  },
+});
